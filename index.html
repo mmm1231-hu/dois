@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>S-Chat Pro | النسخة المتطورة</title>
+    <style>
+        /* التصميم الأساسي */
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #36393f; color: white; display: flex; height: 100vh; overflow: hidden; }
+        #sidebar { width: 260px; background: #2f3136; display: flex; flex-direction: column; padding: 15px; border-left: 1px solid #202225; }
+        #main { flex: 1; display: flex; flex-direction: column; background: #36393f; }
+        
+        /* الرومات والشات */
+        .room-btn { background: #4f545c; border: none; color: white; padding: 10px; margin: 5px 0; border-radius: 5px; cursor: pointer; text-align: right; }
+        .room-btn.active { background: #5865f2; }
+        #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+        
+        /* الرسائل والبروفايل */
+        .msg-box { display: flex; gap: 12px; background: rgba(255,255,255,0.05); padding: 10px; border-radius: 10px; }
+        .avatar { width: 45px; height: 45px; border-radius: 50%; background: #7289da; background-size: cover; border: 2px solid #5865f2; }
+        .username { font-weight: bold; color: #00aff4; font-size: 14px; }
+        
+        /* أدوات التحكم */
+        #controls { padding: 20px; background: #2f3136; display: flex; gap: 10px; }
+        input { background: #40444b; border: none; color: white; padding: 12px; border-radius: 5px; outline: none; }
+        .voice-box { background: #43b581; padding: 10px; border-radius: 5px; text-align: center; margin-top: 10px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h2 style="font-size: 18px;">سيرفرك الخاص 🚀</h2>
+    <button class="room-btn active" onclick="join('General', this)"># الدردشة_العامة</button>
+    <button class="room-btn" onclick="join('VIP', this)"># غرفة_المشرفين</button>
+    
+    <div class="voice-box" onclick="startVoice()">🎤 دخول الروم الصوتي</div>
+    <audio id="remote-audio" autoplay></audio>
+
+    <div style="margin-top: auto; padding-top: 10px; border-top: 1px solid #40444b;">
+        <input type="text" id="user-name" placeholder="اسمك..." style="width: 90%; margin-bottom: 5px;">
+        <small>صورة البروفايل:</small>
+        <input type="file" id="user-avatar" style="width: 90%; font-size: 10px;">
+    </div>
+</div>
+
+<div id="main">
+    <div id="messages"></div>
+    <div id="controls">
+        <input type="text" id="msg-input" placeholder="اكتب رسالة.. (اكتب !clear لمسح الشات)" style="flex:1;">
+        <button onclick="send()" style="background:#5865f2; color:white; border:none; padding:10px 20px; border-radius:5px; cursor:pointer;">إرسال</button>
+    </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+    const socket = io();
+    let currentRoom = 'General';
+    let myAvatar = '';
+
+    // حفظ صورة البروفايل
+    document.getElementById('user-avatar').onchange = function(e) {
+        const reader = new FileReader();
+        reader.onload = (event) => myAvatar = event.target.result;
+        reader.readAsDataURL(e.target.files[0]);
+    };
+
+    function join(room, btn) {
+        currentRoom = room;
+        document.querySelectorAll('.room-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        socket.emit('joinRoom', room);
+        alert("انتقلت إلى " + room);
+    }
+
+    function send() {
+        const name = document.getElementById('user-name').value || "عضو";
+        const text = document.getElementById('msg-input').value;
+        if(text) {
+            socket.emit('chatMessage', { name, text, room: currentRoom, avatar: myAvatar });
+            document.getElementById('msg-input').value = '';
+        }
+    }
+
+    // أمر مسح الشات
+    socket.on('clearChat', () => {
+        document.getElementById('messages').innerHTML = '<p style="color:gray; text-align:center;">تم تنظيف الروم بواسطة المشرف ✨</p>';
+    });
+
+    socket.on('message', (data) => {
+        const div = document.createElement('div');
+        div.className = 'msg-box';
+        const avatarStyle = data.avatar ? `style="background-image:url(${data.avatar})"` : '';
+        div.innerHTML = `
+            <div class="avatar" ${avatarStyle}></div>
+            <div>
+                <span class="username">${data.name}</span>
+                <div style="margin-top:5px;">${data.text}</div>
+            </div>
+        `;
+        document.getElementById('messages').appendChild(div);
+        document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+    });
+
+    // ميزة الروم الصوتي (بسيطة جداً)
+    async function startVoice() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            alert("الميكروفون يعمل! أنت الآن متصل صوتياً.");
+            // ملاحظة: لعمل مكالمة حقيقية بين شخصين نحتاج WebRTC Peer Connection
+            // هنا قمنا بفتح المايكروفون كخطوة أولى.
+        } catch (err) {
+            alert("يجب السماح بالوصول للميكروفون.");
+        }
+    }
+</script>
+</body>
+</html>
+const express = require('express');
+const app = express();
+const http = require('http').Server(app);
+const io = require('socket.io')(http);
+
+app.use(express.static(__dirname));
+
+io.on('connection', (socket) => {
+    socket.on('joinRoom', (room) => {
+        socket.join(room);
+    });
+
+    socket.on('chatMessage', (data) => {
+        // ميزة مسح الرسائل: إذا كتب المشرف !clear
+        if (data.text === '!clear') {
+            io.to(data.room).emit('clearChat');
+        } else {
+            io.to(data.room).emit('message', data);
+        }
+    });
+
+    // إشارة البدء للروم الصوتي (WebRTC Signaling)
+    socket.on('voice-signal', (data) => {
+        socket.to(data.room).emit('voice-signal', data);
+    });
+});
+
+http.listen(3000, () => { console.log('الموقع جاهز!'); });
